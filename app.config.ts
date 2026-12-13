@@ -21,8 +21,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     ...config.android,
     blockedPermissions: [
+      // Old-style defaults that Android's build tools add for some prebuilt
+      // libraries ("implied" permissions). The app uses none of them.
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.READ_PHONE_STATE',
       ...(isDevelopmentBuild
         ? []
         : [
