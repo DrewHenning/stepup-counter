@@ -31,6 +31,11 @@
     },
     "plugins": [
       "react-native-fast-tflite"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "12166713-7acf-406a-a00e-396846e0c876"
+      }
+    }
   }
 }
