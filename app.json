@@ -5,23 +5,32 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "io.github.drewhenning.stepupcounter"
+      "bundleIdentifier": "io.github.drewhenning.stepupcounter",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Step-Up Counter uses the camera to see your step-ups and count them. Video is processed on your device and never saved or sent anywhere."
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#111111",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "io.github.drewhenning.stepupcounter"
+      "package": "io.github.drewhenning.stepupcounter",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "react-native-fast-tflite"
+    ]
   }
 }

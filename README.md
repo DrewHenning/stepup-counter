@@ -20,14 +20,24 @@ one glance tells you where you are.
    away. The screen stays awake for the whole set.
 5. You can always fix the count by hand, with big +/- buttons.
 
-All processing happens **on the device**. No video, images or personal data
-leave your phone.
+## Privacy
+
+- All processing happens **on the device**. Camera frames are analyzed in
+  memory and immediately discarded. Video is never recorded, saved or sent.
+- No accounts, analytics, ads or tracking.
+- On Android the app's only permission is the **camera**. Internet access is
+  removed from the app entirely (see [`app.config.ts`](app.config.ts)), so it
+  cannot send or receive anything. Only development builds, used while
+  working on the app, keep internet access to load code from the developer's
+  computer.
 
 ## Tech stack
 
 - [Expo](https://expo.dev) / React Native (TypeScript), for Android and iOS
 - [react-native-vision-camera](https://react-native-vision-camera.com) frame processors
-- On-device pose estimation (e.g. MoveNet via `react-native-fast-tflite`)
+- [MoveNet](https://www.kaggle.com/models/google/movenet) SinglePose Lightning pose model (Apache-2.0, see
+  [`assets/models`](assets/models/README.md)) via
+  [react-native-fast-tflite](https://github.com/mrousavy/react-native-fast-tflite)
 
 Because the camera and the pose model are native modules, the app runs as an
 Expo **development build**, not in the Expo Go app.
