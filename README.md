@@ -30,6 +30,10 @@ one glance tells you where you are.
   cannot send or receive anything. Only development builds, used while
   working on the app, keep internet access to load code from the developer's
   computer.
+- To verify any Android build yourself:
+  `python3 scripts/check-apk-permissions.py app.apk` lists every permission
+  the APK requests and fails if it requests anything besides the camera
+  (and vibration).
 
 ## Tech stack
 
