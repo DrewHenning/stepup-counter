@@ -3,7 +3,7 @@
  * fills the screen so it can be read at a glance from the box.
  */
 import { useKeepAwake } from 'expo-keep-awake';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Camera, useCameraDevice, useCameraPermission } from 'react-native-vision-camera';
 
@@ -63,10 +63,22 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
   const [showSkeleton, setShowSkeleton] = useState(true);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
+  // Diagnostics: how many frames per second the pose model processes.
+  const rateRef = useRef({ windowStart: 0, frames: 0 });
+  const [fps, setFps] = useState(0);
+
   const onPose = useCallback(
     (pts: Keypoint[] | null) => {
-      setState(counter.update(pts ? toTorsoPose(pts) : null, Date.now()));
+      const now = Date.now();
+      setState(counter.update(pts ? toTorsoPose(pts) : null, now));
       setPoints(pts);
+      const rate = rateRef.current;
+      rate.frames += 1;
+      if (now - rate.windowStart >= 1000) {
+        setFps(rate.windowStart === 0 ? 0 : Math.round((rate.frames * 1000) / (now - rate.windowStart)));
+        rate.windowStart = now;
+        rate.frames = 0;
+      }
     },
     [counter],
   );
@@ -115,7 +127,14 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
         >
           {state.count}
         </Text>
-        {showSkeleton ? <SkeletonView points={points} size={Math.min(width, height) * 0.28} /> : <View />}
+        {showSkeleton ? (
+          <View style={styles.skeletonColumn}>
+            <SkeletonView points={points} size={Math.min(width, height) * 0.28} />
+            <Text style={styles.diagnostics}>{diagnostics(fps, points)}</Text>
+          </View>
+        ) : (
+          <View />
+        )}
       </View>
 
       <View style={styles.bottom}>
@@ -132,6 +151,15 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
       </View>
     </View>
   );
+}
+
+/** One-line technical readout to help diagnose problems during testing. */
+function diagnostics(fps: number, points: Keypoint[] | null): string {
+  if (!points) return `${fps} fps · no pose`;
+  const hips = toTorsoPose(points);
+  const hipScore = Math.max(hips.leftHip?.score ?? 0, hips.rightHip?.score ?? 0);
+  const hipY = ((hips.leftHip?.y ?? 0) + (hips.rightHip?.y ?? 0)) / 2;
+  return `${fps} fps · hips ${Math.round(hipScore * 100)}% · height ${Math.round((1 - hipY) * 100)}`;
 }
 
 function StatusLine({
@@ -262,6 +290,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   bigButtonText: { color: COLORS.text, fontSize: 56, fontWeight: '600' },
+  skeletonColumn: { alignItems: 'center', gap: 8 },
+  diagnostics: { color: COLORS.dim, fontSize: 14, fontVariant: ['tabular-nums'] },
   smallButton: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, backgroundColor: COLORS.button },
   smallButtonText: { color: COLORS.dim, fontSize: 16 },
 });

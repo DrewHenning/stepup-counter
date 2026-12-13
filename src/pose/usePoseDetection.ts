@@ -9,8 +9,9 @@
  * GPU, letterboxed ("contain") so the whole camera view is kept. Nothing is
  * stored: each frame is released as soon as the model has run.
  */
-import { useCallback, useMemo } from 'react';
-import { useTensorflowModel } from 'react-native-fast-tflite';
+import { Asset } from 'expo-asset';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { loadTensorflowModel, type TfliteModel } from 'react-native-fast-tflite';
 import { CommonResolutions, type Frame, useFrameOutput } from 'react-native-vision-camera';
 import { type DataType, useResizer } from 'react-native-vision-camera-resizer';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -34,8 +35,40 @@ const RESIZER_TYPES: Record<string, DataType | undefined> = {
   float32: 'float32',
 };
 
+type ModelState = { state: 'loading' } | { state: 'loaded'; model: TfliteModel } | { state: 'error'; error: Error };
+
+/**
+ * Load the bundled model.
+ *
+ * fast-tflite's own loader can't read a bundled asset in a standalone Android
+ * build (it expects a URL, but gets a resource name). So first let expo-asset
+ * copy the model to a local file (offline: it reads it from inside the app),
+ * then load that file.
+ */
+function useBundledModel(): ModelState {
+  const [state, setState] = useState<ModelState>({ state: 'loading' });
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const asset = await Asset.fromModule(MODEL).downloadAsync();
+        const uri = asset.localUri;
+        if (!uri) throw new Error('model file could not be prepared');
+        const model = await loadTensorflowModel({ url: uri }, []);
+        if (!cancelled) setState({ state: 'loaded', model });
+      } catch (e) {
+        if (!cancelled) setState({ state: 'error', error: e instanceof Error ? e : new Error(String(e)) });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return state;
+}
+
 export function usePoseDetection(onPose: (points: Keypoint[] | null) => void) {
-  const tflite = useTensorflowModel(MODEL, []);
+  const tflite = useBundledModel();
   const model = tflite.state === 'loaded' ? tflite.model : undefined;
 
   // Match the resizer's output to whatever the model expects (uint8 for this model).
