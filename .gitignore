@@ -34,3 +34,9 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Expo extras (from create-expo-app template)
+.kotlin/
+*.orig.*
+.metro-health-check*
+*.tsbuildinfo
