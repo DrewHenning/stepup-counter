@@ -34,7 +34,31 @@ Expo **development build**, not in the Expo Go app.
 
 ## Development
 
-Setup instructions will be added once the app has been scaffolded.
+You need [Node.js](https://nodejs.org) (LTS). Then:
+
+```bash
+npm install
+npm test           # rep-counter tests (simulated step-up sessions)
+npm run typecheck
+npm run lint
+```
+
+### How reps are counted
+
+The logic lives in [`src/repCounter.ts`](src/repCounter.ts) and works with
+any pose model. It follows the height of the hips: once they rise far enough
+above their lowest point, the athlete is on the box. Once they drop far enough
+below their highest point, the rep counts. "Far enough" is measured in torso
+lengths, and adapts to the athlete's typical step-up. So it doesn't matter how
+far away the phone is, or which side of the box the athlete is on.
+
+It is tested against simulated sessions in
+[`src/testing/simulateStepUps.ts`](src/testing/simulateStepUps.ts), including
+full 1,000-rep [Chad 1000x](https://chad1000x.com/) sessions with rests on the
+box, side changes, sensor noise and moments out of view.
+
+Today a rep is: up onto the box, then back down. An optional stricter mode that
+also judges form (full hip and knee extension at the top) is planned.
 
 ## Contributing
 
