@@ -10,6 +10,7 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  *
  * Other permissions that some libraries add by default, but that this app
  * doesn't need, are removed too. The only permission left is the camera.
+ * Workout videos are saved to the Gallery without any storage permission.
  *
  * The build type comes from APP_VARIANT, set per build profile in eas.json.
  * If it is not set, the safe choice (no internet) is used.
@@ -26,6 +27,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.READ_PHONE_STATE',
+      // The media library (used to save workout videos to the Gallery) asks
+      // for read access to the user's photos and videos by default. Saving a
+      // new video doesn't need it on Android 11+, so it is removed.
+      'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.READ_MEDIA_VIDEO',
+      'android.permission.READ_MEDIA_AUDIO',
+      'android.permission.ACCESS_MEDIA_LOCATION',
+      // Video is recorded without sound.
+      'android.permission.RECORD_AUDIO',
       ...(isDevelopmentBuild
         ? []
         : [

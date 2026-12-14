@@ -7,12 +7,12 @@ When you do a lot of step-ups, it's easy to lose count. Step-Up Counter
 watches you and shows a big, live rep count on the screen in front of you, so
 one glance tells you where you are.
 
-> Status: early development. Nothing to install yet.
+> Status: early development, being tested on Android.
 
-## How it works (planned)
+## How it works
 
 1. Prop the phone up in front of you, facing you, with the screen visible.
-2. Press start and do your step-ups.
+2. Do your step-ups.
 3. An on-device pose model tracks your body on each camera frame. A rep is
    counted each time you go from standing on the floor, to standing on the box,
    and back down.
@@ -20,16 +20,27 @@ one glance tells you where you are.
    away. The screen stays awake for the whole set.
 5. You can always fix the count by hand, with big +/- buttons.
 
+Options:
+
+- **Voice**: says each new count out loud.
+- **Record**: saves a video of the workout to the Gallery (Movies), as your
+  own record or for someone to check in a competition. No sound is recorded.
+- **Troubleshooting log** (under More, off by default): saves the
+  stick-figure movement and the count, no video, so counting mistakes can be
+  replayed and fixed. Share it from the same screen.
+
 ## Privacy
 
 - All processing happens **on the device**. Camera frames are analyzed in
-  memory and immediately discarded. Video is never recorded, saved or sent.
+  memory and immediately discarded. Video is saved only when you tap
+  Record, only to your own device, and the app never sends it anywhere.
 - No accounts, analytics, ads or tracking.
 - On Android the app's only permission is the **camera**. Internet access is
   removed from the app entirely (see [`app.config.ts`](app.config.ts)), so it
   cannot send or receive anything. Only development builds, used while
   working on the app, keep internet access to load code from the developer's
-  computer.
+  computer. Saving videos to the Gallery needs no storage permission
+  (Android 11+; on older versions the share menu opens instead).
 - To verify any Android build yourself:
   `python3 scripts/check-apk-permissions.py app.apk` lists every permission
   the APK requests and fails if it requests anything besides the camera
@@ -56,6 +67,16 @@ npm test           # rep-counter tests (simulated step-up sessions)
 npm run typecheck
 npm run lint
 ```
+
+### Replaying a troubleshooting log
+
+```bash
+REPLAY_LOG=/path/to/stepup-log_....jsonl npx jest sessionLog
+```
+
+prints the count the app showed, the count from replaying the log through
+the current counter, and the time of each rep. The format is described in
+[`src/sessionLog.ts`](src/sessionLog.ts).
 
 ### How reps are counted
 
