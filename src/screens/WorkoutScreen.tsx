@@ -10,6 +10,7 @@ import { Camera, useCameraDevice, useCameraPermission } from 'react-native-visio
 
 import { toTorsoPose } from '../pose/movenet';
 import { usePoseDetection } from '../pose/usePoseDetection';
+import { formatMinutes } from '../recording/storage';
 import { useVideoRecording } from '../recording/useVideoRecording';
 import { type Keypoint, RepCounter, type RepCounterState } from '../repCounter';
 import { SessionLogWriter, shareLatestLog } from '../sessionLogWriter';
@@ -206,6 +207,24 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
         <BigButton label="+" onPress={() => adjust(+1)} accessibilityLabel="Add one rep" />
       </View>
 
+      {recording.limitedSpace ? (
+        <View style={[StyleSheet.absoluteFill, styles.panelBackdrop]}>
+          <View style={styles.panel}>
+            <Text style={styles.panelTitle}>Not much storage left</Text>
+            <Text style={styles.panelText}>
+              There is room for about {formatMinutes(recording.limitedSpace.minutes)} of video. A full Chad 1000x
+              can take 90 minutes. If storage runs out, recording stops and saves the video so far, and counting
+              keeps going.
+            </Text>
+            <ToolbarButton
+              label={`Record ${formatMinutes(recording.limitedSpace.minutes)}`}
+              onPress={() => recording.start(true)}
+            />
+            <ToolbarButton label="Cancel" onPress={recording.cancelLimited} />
+          </View>
+        </View>
+      ) : null}
+
       {showMore ? (
         <MorePanel settings={settings} updateSettings={updateSettings} onClose={() => setShowMore(false)} />
       ) : null}
@@ -247,7 +266,7 @@ function RecordButton({ recording }: { recording: ReturnType<typeof useVideoReco
   const elapsed = useElapsed(recording.startedAt);
   switch (recording.phase) {
     case 'idle':
-      return <ToolbarButton label="● Record" onPress={recording.start} accessibilityLabel="Record video" />;
+      return <ToolbarButton label="● Record" onPress={() => recording.start()} accessibilityLabel="Record video" />;
     case 'starting':
       return <ToolbarButton label="Starting…" onPress={() => {}} />;
     case 'recording':

@@ -25,6 +25,10 @@ Options:
 - **Voice**: says each new count out loud.
 - **Record**: saves a video of the workout to the Gallery (Movies), as your
   own record or for someone to check in a competition. No sound is recorded.
+  It checks storage before starting: a full 90-minute workout needs about
+  5 GB free (the video, plus room to copy it into the Gallery). With less, it
+  says how many minutes fit and lets you choose. If storage runs low anyway,
+  recording stops and saves the video so far, and counting keeps going.
 - **Troubleshooting log** (under More, off by default): saves the
   stick-figure movement and the count, no video, so counting mistakes can be
   replayed and fixed. Share it from the same screen.

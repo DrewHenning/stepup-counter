@@ -17,16 +17,18 @@ import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommonResolutions, type Recorder, useVideoOutput } from 'react-native-vision-camera';
 
+import { BIT_RATE, checkSpace, formatMinutes, fullSessionGB, maxVideoBytes } from './storage';
+
 export type RecordingPhase = 'idle' | 'starting' | 'recording' | 'saving';
 
-/** Don't start unless this much storage is free, and stop with this much left. */
-const MIN_FREE_BYTES = 300 * 1024 * 1024;
-const RESERVE_BYTES = 200 * 1024 * 1024;
-/**
- * About 1.1 GB per hour at 720p. Plenty to see each rep clearly; higher
- * would fill storage fast over a 60-90 minute workout.
- */
-const BIT_RATE = 2_500_000;
+/** Free storage in bytes, or 0 if it can't be read (then recording is refused). */
+function freeBytes(): number {
+  try {
+    return Paths.availableDiskSpace;
+  } catch {
+    return 0;
+  }
+}
 const START_ATTEMPTS = 8;
 const START_RETRY_MS = 400;
 
@@ -49,6 +51,8 @@ export function useVideoRecording() {
   const [phase, setPhase] = useState<RecordingPhase>('idle');
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** Set when there's room for only part of a workout: the athlete decides. */
+  const [limitedSpace, setLimitedSpace] = useState<{ minutes: number } | null>(null);
   const recorderRef = useRef<Recorder | null>(null);
   const startingRef = useRef(false);
 
@@ -87,12 +91,14 @@ export function useVideoRecording() {
       try {
         const recorder = await videoOutput.createRecorder({
           filePath: toPath(file.uri),
-          maxFileSize: Math.max(Paths.availableDiskSpace - RESERVE_BYTES, MIN_FREE_BYTES / 2),
+          maxFileSize: maxVideoBytes(freeBytes()),
         });
         recorderRef.current = recorder;
         await recorder.startRecording(
           (path, reason) => {
-            if (reason === 'max-file-size-reached') setMessage('Storage is almost full, so recording stopped.');
+            if (reason === 'max-file-size-reached') {
+              setMessage('Storage is almost full, so recording stopped. The video so far is saved, and counting continues.');
+            }
             void finish(path);
           },
           (error) => {
@@ -118,18 +124,36 @@ export function useVideoRecording() {
     }
   }, [videoOutput, finish]);
 
-  const start = useCallback(() => {
-    if (phase !== 'idle') return;
-    if (Paths.availableDiskSpace < MIN_FREE_BYTES) {
-      setMessage('Not enough free storage to record. Free up some space and try again.');
-      return;
-    }
-    setMessage(null);
-    startingRef.current = true;
-    // Attaching the output makes the camera reconfigure; onCameraConfigured
-    // then starts the recording.
-    setPhase('starting');
-  }, [phase]);
+  /**
+   * Checks storage first. With room for a full workout it starts right away;
+   * with room for only part of one it asks (see limitedSpace); with almost
+   * none it explains why it can't record.
+   */
+  const start = useCallback(
+    (confirmedLimited = false) => {
+      if (phase !== 'idle') return;
+      setLimitedSpace(null);
+      const space = checkSpace(freeBytes());
+      if (space.kind === 'too-little') {
+        setMessage(`Not enough free storage to record video. Free up some space (about ${fullSessionGB()} GB for a full workout) and try again.`);
+        return;
+      }
+      if (space.kind === 'limited' && !confirmedLimited) {
+        setLimitedSpace({ minutes: space.minutes });
+        return;
+      }
+      setMessage(
+        space.kind === 'limited'
+          ? `Recording. There is room for about ${formatMinutes(space.minutes)} of video.`
+          : null,
+      );
+      startingRef.current = true;
+      // Attaching the output makes the camera reconfigure; onCameraConfigured
+      // then starts the recording.
+      setPhase('starting');
+    },
+    [phase],
+  );
 
   const stop = useCallback(async () => {
     const recorder = recorderRef.current;
@@ -170,6 +194,8 @@ export function useVideoRecording() {
     startedAt,
     message,
     clearMessage: () => setMessage(null),
+    limitedSpace,
+    cancelLimited: () => setLimitedSpace(null),
     start,
     stop,
     onCameraConfigured,
