@@ -80,9 +80,13 @@ export function formatClock(ms: number): string {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`;
 }
 
-/** Spoken duration, e.g. "1 hour 12 minutes" or "45 seconds". */
+/**
+ * Spoken duration, e.g. "1 hour 12 minutes" or "45 seconds". Like the
+ * on-screen clock, it drops part seconds (37.6 s is "37 seconds"), so what
+ * is said always matches what is shown.
+ */
 export function spokenDuration(ms: number): string {
-  const total = Math.round(ms / 1000);
+  const total = Math.floor(ms / 1000);
   const h = Math.floor(total / 3600);
   const m = Math.floor(total / 60) % 60;
   const s = total % 60;

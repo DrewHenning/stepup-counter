@@ -206,4 +206,7 @@ test('spoken durations', () => {
   expect(spokenDuration(30_000)).toBe('30 seconds');
   expect(spokenDuration(60_000)).toBe('1 minute');
   expect(spokenDuration(72 * 60_000)).toBe('1 hour 12 minutes');
+  // Matches the clock on screen, which drops part seconds.
+  expect(spokenDuration(37_600)).toBe('37 seconds');
+  expect(formatClock(37_600)).toBe('0:37');
 });

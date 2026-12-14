@@ -216,6 +216,8 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
         setHandsProgress(gesture.progress(t));
       }
       setPoints(pts);
+      // Frames are arriving, so the camera works: drop any earlier error.
+      setCameraError(null);
       const rate = rateRef.current;
       rate.frames += 1;
       if (t - rate.windowStart >= 1000) {
@@ -341,6 +343,10 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
         constraints={[{ fps: 15 }]}
         mirrorMode="on"
         onConfigured={recording.onCameraConfigured}
+        // Android can briefly refuse the camera while the app is starting
+        // (reported as "Camera is disabled...") and then open it anyway, so
+        // an error is cleared as soon as the camera is running.
+        onStarted={() => setCameraError(null)}
         onError={(e) => setCameraError(e.message)}
       />
       <View style={[StyleSheet.absoluteFill, styles.dimmer]} />
