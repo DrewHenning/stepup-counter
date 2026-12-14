@@ -6,10 +6,12 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { formatClock, type RestPlan, type WorkoutPlan } from '../workout';
-import { Choice, panelStyles, Stepper, ToolbarButton } from './controls';
+import { Choice, NumberField, panelStyles, Stepper, ToolbarButton } from './controls';
 
-const GOALS = [null, 10, 20, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 600, 700, 750, 800, 900, 1000, 1500, 2000];
-const TIME_LIMITS = [null, 5, 10, 15, 20, 30, 45, 60, 75, 90, 120];
+const GOAL_PRESETS = [50, 100, 250, 500, 1000];
+const MAX_GOAL = 9999;
+const TIME_PRESETS = [10, 20, 30, 60, 90];
+const MAX_MINUTES = 600;
 const REST_EVERY = [5, 10, 15, 20, 25, 30, 40, 50, 100];
 const REST_SECONDS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300];
 const WORK_SECONDS = [15, 20, 30, 45, 60, 90, 120, 180, 300, 600];
@@ -42,13 +44,14 @@ export function WorkoutPlanPanel({
   return (
     <View style={[StyleSheet.absoluteFill, panelStyles.backdrop]}>
       <View style={panelStyles.panel}>
-        <ScrollView contentContainerStyle={panelStyles.content}>
+        <ScrollView contentContainerStyle={panelStyles.content} keyboardShouldPersistTaps="handled">
           <Text style={panelStyles.title}>Reps</Text>
-          <Stepper
-            label="Goal"
+          <NumberField
+            label="Goal (type a number, or tap one)"
             value={plan.goalReps}
-            options={GOALS}
-            format={(g) => (g === null ? 'Off' : `${g} reps`)}
+            unit="reps"
+            presets={GOAL_PRESETS}
+            max={MAX_GOAL}
             onChange={(goalReps) => set({ goalReps, countDown: goalReps === null ? false : plan.countDown })}
           />
           <Choice
@@ -63,11 +66,12 @@ export function WorkoutPlanPanel({
           />
 
           <Text style={panelStyles.title}>Time</Text>
-          <Stepper
-            label="Time limit"
+          <NumberField
+            label="Time limit (type minutes, or tap one)"
             value={plan.timeLimitMin}
-            options={TIME_LIMITS}
-            format={(m) => (m === null ? 'Off' : `${m} min`)}
+            unit="minutes"
+            presets={TIME_PRESETS}
+            max={MAX_MINUTES}
             onChange={(timeLimitMin) =>
               set({ timeLimitMin, clockDown: timeLimitMin === null ? false : plan.clockDown })
             }

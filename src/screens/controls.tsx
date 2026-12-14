@@ -1,5 +1,6 @@
 /** Colors, buttons and panel styles shared by the screens. */
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 export const COLORS = {
   background: '#000',
@@ -89,6 +90,64 @@ export function Stepper<T>({
   );
 }
 
+/**
+ * A number you can type (number keypad), with one-tap presets and Off.
+ * `value` null means Off. Typed values are kept within 1..`max`.
+ */
+export function NumberField({
+  label,
+  value,
+  unit,
+  presets,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number | null;
+  unit: string;
+  presets: readonly number[];
+  max: number;
+  onChange: (v: number | null) => void;
+}) {
+  // What's in the box while typing. Each change is saved right away, so
+  // nothing is lost if the panel is closed with the keyboard still open.
+  const [draft, setDraft] = useState<string | null>(null);
+  const type = (text: string) => {
+    setDraft(text);
+    const n = parseInt(text.replace(/[^0-9]/g, ''), 10);
+    onChange(Number.isFinite(n) && n > 0 ? Math.min(n, max) : null);
+  };
+  // When typing ends, show the saved value (e.g. "0" becomes Off).
+  const done = () => setDraft(null);
+  return (
+    <View style={styles.stepper}>
+      <Text style={styles.stepperLabel}>{label}</Text>
+      <View style={styles.choiceRow}>
+        <TextInput
+          style={styles.numberInput}
+          value={draft ?? (value === null ? '' : String(value))}
+          placeholder="Off"
+          placeholderTextColor={COLORS.dim}
+          keyboardType="number-pad"
+          returnKeyType="done"
+          maxLength={String(max).length}
+          selectTextOnFocus
+          onChangeText={type}
+          onEndEditing={done}
+          accessibilityLabel={`${label}, in ${unit}`}
+        />
+        <Text style={styles.stepperLabel}>{unit}</Text>
+      </View>
+      <View style={styles.choiceRow}>
+        <ToolbarButton label="Off" active={value === null} onPress={() => onChange(null)} />
+        {presets.map((p) => (
+          <ToolbarButton key={p} label={String(p)} active={value === p} onPress={() => onChange(p)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** Two or more choices side by side; the chosen one is highlighted. */
 export function Choice<T extends string>({
   label,
@@ -145,5 +204,17 @@ const styles = StyleSheet.create({
   stepperLabel: { color: COLORS.dim, fontSize: 18 },
   stepperControls: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   stepperValue: { color: COLORS.text, fontSize: 22, fontWeight: '600', minWidth: 160, textAlign: 'center' },
-  choiceRow: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },
+  choiceRow: { flexDirection: 'row', gap: 12, flexWrap: 'wrap', alignItems: 'center' },
+  numberInput: {
+    color: COLORS.text,
+    fontSize: 26,
+    fontWeight: '600',
+    minWidth: 140,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
 });
