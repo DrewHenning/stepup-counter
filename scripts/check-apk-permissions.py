@@ -7,7 +7,8 @@ Usage: python3 scripts/check-apk-permissions.py path/to/app.apk
 Reads the APK's compiled AndroidManifest.xml directly (no Android SDK needed)
 and lists every <uses-permission>. Exits with status 1 if the APK requests
 anything outside the allowed list, e.g. INTERNET, so the app's privacy
-promise ("camera only, no network") can be verified for any build.
+promise (camera, plus the microphone only for video sound; no network) can
+be verified for any build.
 """
 import struct
 import sys
@@ -17,6 +18,8 @@ import zipfile
 ALLOWED = {
     "android.permission.CAMERA",
     "android.permission.VIBRATE",
+    # Only asked for if the athlete turns on sound for workout videos.
+    "android.permission.RECORD_AUDIO",
 }
 # Added by AndroidX to every app; lets only this app send itself internal
 # broadcasts. Not a user-facing permission.

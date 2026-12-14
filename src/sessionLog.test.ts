@@ -69,6 +69,32 @@ describe('troubleshooting log', () => {
     expect(result.mismatchedFrames).toBe(0);
   });
 
+  test('frames from before Start are skipped, like in the app', () => {
+    const counter = new RepCounter();
+    const lines = [headerLine({ startMs: START, appVersion: 'test', platform: 'test' })];
+    const frames = simulate([
+      { type: 'reps', count: 3, repMs: 3000 }, // setting up: moving around, not counted
+      { type: 'rest', ms: 3000, on: 'floor' },
+      { type: 'reps', count: 5, repMs: 3000 },
+    ]);
+    const goAt = 9000 + 1500;
+    let started = false;
+    for (const f of frames) {
+      const points = toPoints(f.pose);
+      if (!started && f.t >= goAt) {
+        started = true;
+        counter.reset();
+        lines.push(eventLine(f.t, { e: 'reset' }));
+      }
+      if (started) lines.push(frameLine(f.t, points, counter.update(points ? toTorsoPose(points) : null, START + f.t).count));
+      else lines.push(frameLine(f.t, points, 0, false));
+    }
+    const result = replayLog(parseLog(lines.join('\n')));
+    expect(counter.getState().count).toBe(5);
+    expect(result.replayedCount).toBe(5);
+    expect(result.mismatchedFrames).toBe(0);
+  });
+
   test('a line cut off when the app closed is skipped, not fatal', () => {
     const { text } = recordSession([{ type: 'reps', count: 3, repMs: 3000 }]);
     const log = parseLog(text + '{"t":99999,"k":[0.5,0.');

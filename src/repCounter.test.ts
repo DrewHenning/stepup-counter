@@ -64,7 +64,7 @@ describe('basic counting', () => {
     expect(s.count).toBe(1);
   });
 
-  it('counts the rep when both feet are back on the floor, not at the top', () => {
+  it('counts the rep at the top, once standing on the box', () => {
     const counter = new RepCounter();
     const frames = simulate([{ type: 'rest', ms: 1000, on: 'floor' }, { type: 'reps', count: 1, repMs: 4000 }]);
     // Rep starts at t=1000. Top is held 1000+0.35*4000 .. 1000+0.5*4000.
@@ -75,8 +75,24 @@ describe('basic counting', () => {
       if (f.t >= 2700 && f.t <= 2900) countAtTop = s.count;
       final = s.count;
     }
-    expect(countAtTop).toBe(0);
+    expect(countAtTop).toBe(1);
     expect(final).toBe(1);
+  });
+
+  it.each([2500, 3500, 7000])('counts every rep while standing on the box (%i ms reps)', (repMs) => {
+    const counter = new RepCounter();
+    const late: string[] = [];
+    let last = 0;
+    for (const f of simulate([{ type: 'rest', ms: 2000, on: 'floor' }, { type: 'reps', count: 20, repMs }])) {
+      const { count } = counter.update(f.pose, f.t);
+      if (count > last) {
+        // Counted near the top: at least 80% of the way up onto the box.
+        if (f.elevation < 0.8) late.push(`rep ${count} at ${Math.round(f.elevation * 100)}% height`);
+        last = count;
+      }
+    }
+    expect(last).toBe(20);
+    expect(late).toEqual([]);
   });
 
   it('works with the phone farther away or closer', () => {

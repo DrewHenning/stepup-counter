@@ -9,7 +9,9 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * computer while testing.
  *
  * Other permissions that some libraries add by default, but that this app
- * doesn't need, are removed too. The only permission left is the camera.
+ * doesn't need, are removed too. The permissions left are the camera, and
+ * the microphone, which is only asked for if the athlete turns on sound for
+ * workout videos.
  * Workout videos are saved to the Gallery without any storage permission.
  *
  * The build type comes from APP_VARIANT, set per build profile in eas.json.
@@ -35,8 +37,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'android.permission.READ_MEDIA_VIDEO',
       'android.permission.READ_MEDIA_AUDIO',
       'android.permission.ACCESS_MEDIA_LOCATION',
-      // Video is recorded without sound.
-      'android.permission.RECORD_AUDIO',
       ...(isDevelopmentBuild
         ? []
         : [

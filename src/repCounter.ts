@@ -6,9 +6,13 @@
  * by roughly the box height and brings them back down.
  *
  * How it decides, like reading a zigzag: once the hips have risen far enough
- * above their lowest recent point, the athlete is "up" (on the box). Once they
- * have dropped far enough below their highest point, the athlete is "down"
- * again and the rep counts. "Far enough" is measured in torso lengths, so it
+ * above their lowest recent point, the athlete is going up onto the box. When
+ * the hips stop rising, the athlete is standing on the box and the rep counts,
+ * as in the CrossFit standard, where the step-up finishes standing tall on top.
+ * Once the hips have dropped far enough below their highest point, the
+ * athlete is "down" again, ready for the next rep. (A rep so quick that the
+ * hips never settle at the top counts on the way down instead.) "Far enough"
+ * is measured in torso lengths, so it
  * doesn't matter how far the athlete is from the camera. It starts at a small
  * fixed amount, then becomes half the size of the athlete's typical step-up,
  * learned from the reps so far.
@@ -74,6 +78,17 @@ export interface RepCounterOptions {
   riseLearningRate: number;
   /** A visit to the top shorter than this is treated as noise, not a rep. */
   minUpMs: number;
+  /**
+   * The rep counts at the top once the hips have risen this fraction of the
+   * athlete's typical step-up (learned from earlier reps): the final
+   * straightening of the legs on top of the box.
+   */
+  topFraction: number;
+  /**
+   * Before a typical step-up is known (first rep), the rep counts once the
+   * hips have stopped rising for this long instead.
+   */
+  settleMs: number;
   /** Report tracking as lost after this long without a usable pose, in ms. */
   lostAfterMs: number;
 }
@@ -85,11 +100,15 @@ export const DEFAULT_OPTIONS: RepCounterOptions = {
   minRiseFraction: 0.5,
   riseLearningRate: 0.2,
   minUpMs: 250,
+  topFraction: 0.85,
+  settleMs: 200,
   lostAfterMs: 1_500,
 };
 
 /** Smoothing factor for torso length (changes slowly). */
 const TORSO_ALPHA = 0.1;
+/** Rises smaller than this (in torso lengths) don't count as "still rising". */
+const SETTLE_TOLERANCE_TORSO = 0.05;
 
 function usable(k: Keypoint | undefined, minScore: number): k is Keypoint {
   return k !== undefined && k.score >= minScore;
@@ -125,6 +144,11 @@ export class RepCounter {
   /** Highest hip height since stepping up (while up). */
   private peak = 0;
   private upSinceT = 0;
+  /** Whether the current visit to the top has been counted yet. */
+  private countedThisUp = false;
+  /** Height and time when the hips last rose noticeably (while up). */
+  private settleH = 0;
+  private settleSinceT = 0;
   /** Typical step-up size, in torso lengths (0 until the first rep). */
   private typicalRise = 0;
 
@@ -176,26 +200,49 @@ export class RepCounter {
         this.phase = 'up';
         this.peak = h;
         this.upSinceT = t;
+        this.countedThisUp = false;
+        this.settleH = h;
+        this.settleSinceT = t;
       }
     } else {
       this.peak = Math.max(this.peak, h);
+      if (h - this.settleH > SETTLE_TOLERANCE_TORSO * torso) {
+        this.settleH = h;
+        this.settleSinceT = t;
+      }
+      const longEnough = t - this.upSinceT >= this.opts.minUpMs;
       if (this.peak - h >= threshold) {
-        const rise = (this.peak - this.valley) / torso;
+        // Back down. A visit to the top that never settled (a very quick
+        // rep) still counts here, as long as it wasn't just a blip.
+        if (!this.countedThisUp && longEnough) this.countRep();
+        // Learn from the full height of this step-up.
+        if (this.countedThisUp) this.learnRise((this.peak - this.valley) / torso);
         this.phase = 'down';
         this.valley = h;
-        if (t - this.upSinceT >= this.opts.minUpMs) {
-          this.count += 1;
-          this.typicalRise =
-            this.typicalRise === 0
-              ? rise
-              : this.typicalRise + this.opts.riseLearningRate * (rise - this.typicalRise);
-        }
+      } else if (!this.countedThisUp && longEnough) {
+        // Standing tall on the box finishes the step-up, so the rep counts
+        // now: once the hips are nearly as high as usual, or (before the
+        // usual height is known) once they stop rising.
+        const rise = (h - this.valley) / torso;
+        const nearTop = this.typicalRise > 0 && rise >= this.opts.topFraction * this.typicalRise;
+        const settled = t - this.settleSinceT >= this.opts.settleMs;
+        if (nearTop || settled) this.countRep();
       }
     }
 
     this.level =
       this.phase === 'down' ? (h - this.valley) / span : 1 - (this.peak - h) / span;
     return this.state(t);
+  }
+
+  private countRep() {
+    this.count += 1;
+    this.countedThisUp = true;
+  }
+
+  private learnRise(rise: number) {
+    this.typicalRise =
+      this.typicalRise === 0 ? rise : this.typicalRise + this.opts.riseLearningRate * (rise - this.typicalRise);
   }
 
   /** Manually correct the count (e.g. +1 / -1 buttons). Never goes below 0. */
@@ -216,6 +263,9 @@ export class RepCounter {
     this.valley = 0;
     this.peak = 0;
     this.upSinceT = 0;
+    this.countedThisUp = false;
+    this.settleH = 0;
+    this.settleSinceT = 0;
     this.typicalRise = 0;
   }
 

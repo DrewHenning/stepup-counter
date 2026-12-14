@@ -12,19 +12,26 @@ one glance tells you where you are.
 ## How it works
 
 1. Prop the phone up in front of you, facing you, with the screen visible.
-2. Do your step-ups.
+2. Tap **Start** and walk to the box during the countdown (10 seconds by
+   default). Or, if you're already at the box, hold both hands above your
+   head for 2 seconds: counting starts after "3, 2, 1, go". Nothing is
+   counted before that, so setting up can't add reps.
 3. An on-device pose model tracks your body on each camera frame. A rep is
-   counted each time you go from standing on the floor, to standing on the box,
-   and back down.
+   counted when you're standing on top of the box (the finish of the
+   step-up in the CrossFit standard). You then step back down for the next
+   one.
 4. The count fills the screen, large enough to read mid-set from a few meters
    away. The screen stays awake for the whole set.
 5. You can always fix the count by hand, with big +/- buttons.
 
 Options:
 
-- **Voice**: says each new count out loud.
+- **Voice**: says each new count out loud. Pick the voice under More (only
+  voices that work without the internet are offered).
 - **Record**: saves a video of the workout to the Gallery (Movies), as your
-  own record or for someone to check in a competition. No sound is recorded.
+  own record or for someone to check in a competition. Sound is optional
+  (More → Record sound); with sound and Voice on, the spoken count is in the
+  video.
   It checks storage before starting: a full 90-minute workout needs about
   5 GB free (the video, plus room to copy it into the Gallery). With less, it
   says how many minutes fit and lets you choose. If storage runs low anyway,
@@ -39,7 +46,9 @@ Options:
   memory and immediately discarded. Video is saved only when you tap
   Record, only to your own device, and the app never sends it anywhere.
 - No accounts, analytics, ads or tracking.
-- On Android the app's only permission is the **camera**. Internet access is
+- On Android the app's permissions are the **camera**, and the
+  **microphone**, which is only asked for if you turn on sound for videos.
+  Internet access is
   removed from the app entirely (see [`app.config.ts`](app.config.ts)), so it
   cannot send or receive anything. Only development builds, used while
   working on the app, keep internet access to load code from the developer's
@@ -47,8 +56,8 @@ Options:
   (Android 11+; on older versions the share menu opens instead).
 - To verify any Android build yourself:
   `python3 scripts/check-apk-permissions.py app.apk` lists every permission
-  the APK requests and fails if it requests anything besides the camera
-  (and vibration).
+  the APK requests and fails if it requests anything besides the camera,
+  microphone and vibration.
 
 ## Tech stack
 
@@ -87,7 +96,9 @@ the current counter, and the time of each rep. The format is described in
 The logic lives in [`src/repCounter.ts`](src/repCounter.ts) and works with
 any pose model. It follows the height of the hips: once they rise far enough
 above their lowest point, the athlete is on the box. Once they drop far enough
-below their highest point, the rep counts. "Far enough" is measured in torso
+below their highest point, they're back down. The rep counts in between,
+at the top: once the hips are nearly as high as in a typical step-up (or,
+for the first rep, once they stop rising). "Far enough" is measured in torso
 lengths, and adapts to the athlete's typical step-up. So it doesn't matter how
 far away the phone is, or which side of the box the athlete is on.
 

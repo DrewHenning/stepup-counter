@@ -5,7 +5,8 @@
  *
  * The video output is only attached to the camera while recording, so when
  * not recording the camera runs exactly as before (pose detection only).
- * No sound is recorded, so no microphone permission is needed.
+ * Sound is optional (a setting) and needs the microphone permission; with
+ * the spoken count turned on, the video then has the count on its soundtrack.
  *
  * Saving to the Gallery needs no permission on Android 11 and newer. On older
  * versions it would, so there the share menu opens instead and the athlete
@@ -42,11 +43,11 @@ function videoName(ms: number): string {
 const toUri = (path: string) => (path.startsWith('file://') ? path : `file://${path}`);
 const toPath = (uri: string) => decodeURIComponent(uri.replace(/^file:\/\//, ''));
 
-export function useVideoRecording() {
+export function useVideoRecording({ withSound }: { withSound: boolean }) {
   const videoOutput = useVideoOutput({
     targetResolution: CommonResolutions.HD_4_3,
     targetBitRate: BIT_RATE,
-    enableAudio: false,
+    enableAudio: withSound,
   });
   const [phase, setPhase] = useState<RecordingPhase>('idle');
   const [startedAt, setStartedAt] = useState<number | null>(null);

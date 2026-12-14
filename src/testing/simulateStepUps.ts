@@ -61,6 +61,8 @@ export interface Frame {
   pose: TorsoPose | null;
   /** True number of completed reps so far (ground truth for tests). */
   reps: number;
+  /** True height above the floor, as a fraction of the box height (1 = standing on the box). */
+  elevation: number;
 }
 
 /** Small deterministic PRNG (mulberry32), so tests are repeatable. */
@@ -103,7 +105,7 @@ export function simulate(segments: Segment[], options: Partial<SimOptions> = {})
 
   const emit = (extraHipM: number, visible: boolean) => {
     if (!visible) {
-      frames.push({ t, pose: null, reps });
+      frames.push({ t, pose: null, reps, elevation });
       t += dtMs;
       return;
     }
@@ -122,6 +124,7 @@ export function simulate(segments: Segment[], options: Partial<SimOptions> = {})
     frames.push({
       t,
       reps,
+      elevation,
       pose: {
         leftShoulder: point(-0.2, shoulderY),
         rightShoulder: point(0.2, shoulderY),

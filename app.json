@@ -11,7 +11,8 @@
       "bundleIdentifier": "io.github.drewhenning.stepupcounter",
       "infoPlist": {
         "NSCameraUsageDescription": "Step-Up Counter uses the camera to see your step-ups and count them. Video is processed on your device. It is only saved if you tap Record, and it is never sent anywhere.",
-        "NSPhotoLibraryAddUsageDescription": "Step-Up Counter saves your workout videos to your photo library when you tap Record."
+        "NSPhotoLibraryAddUsageDescription": "Step-Up Counter saves your workout videos to your photo library when you tap Record.",
+        "NSMicrophoneUsageDescription": "Step-Up Counter records sound with your workout videos, only if you turn on sound for recordings. Nothing is sent anywhere."
       }
     },
     "android": {
@@ -24,7 +25,8 @@
       "predictiveBackGestureEnabled": false,
       "package": "io.github.drewhenning.stepupcounter",
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {

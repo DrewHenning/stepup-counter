@@ -8,6 +8,7 @@
  * Format: JSON Lines (one JSON object per line).
  *   line 1:   {"type":"header", ...}                    session details
  *   frames:   {"t":ms,"k":[x,y,score, ...]|null,"c":n}  t is ms since start
+ *             plus "p":1 while not counting (before Start, during the countdown)
  *   events:   {"t":ms,"e":"adjust","d":1} or {"t":ms,"e":"reset"}
  *
  * This file is plain logic with no device APIs, so it runs in tests.
@@ -34,6 +35,8 @@ export interface LogFrame {
   k: number[] | null;
   /** The count the app showed after this frame. */
   c: number;
+  /** 1 while not counting (waiting to start, or counting down). */
+  p?: 1;
 }
 
 export type LogEvent = { t: number; e: 'adjust'; d: number } | { t: number; e: 'reset' };
@@ -64,9 +67,11 @@ export function headerLine(info: Omit<LogHeader, 'type' | 'version' | 'startedAt
  * The keypoints, rounded so the log stays small. Rounding to 1/100,000 of
  * the image is far below what the pose model can resolve.
  */
-export function frameLine(t: number, points: Keypoint[] | null, count: number): string {
+export function frameLine(t: number, points: Keypoint[] | null, count: number, counting = true): string {
   const k = points ? points.flatMap((p) => [round(p.x, 5), round(p.y, 5), round(p.score, 3)]) : null;
-  return JSON.stringify({ t: Math.round(t), k, c: count } satisfies LogFrame);
+  const frame: LogFrame = { t: Math.round(t), k, c: count };
+  if (!counting) frame.p = 1;
+  return JSON.stringify(frame);
 }
 
 export function eventLine(t: number, event: { e: 'adjust'; d: number } | { e: 'reset' }): string {
@@ -135,6 +140,11 @@ export function replayLog(log: ParsedLog, options: Partial<RepCounterOptions> = 
       continue;
     }
     frames += 1;
+    if (entry.p) {
+      // The app wasn't counting yet: these frames didn't reach the counter.
+      recordedCount = entry.c;
+      continue;
+    }
     const pose = entry.k ? toTorsoPose(unpackKeypoints(entry.k)) : null;
     const { count } = counter.update(pose, t);
     if (count > last) repTimes.push(entry.t);

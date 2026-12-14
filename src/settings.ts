@@ -10,11 +10,22 @@ export interface Settings {
   speakCount: boolean;
   /** Save a troubleshooting log (stick-figure points + counts, no video). */
   troubleshootingLog: boolean;
+  /** Text-to-speech voice id, or null for the best available on-device voice. */
+  voiceId: string | null;
+  /** Seconds from tapping Start until counting begins. */
+  countdownSeconds: number;
+  /** Record sound with workout videos (needs microphone permission). */
+  recordSound: boolean;
 }
+
+export const COUNTDOWN_CHOICES = [5, 10, 15, 20, 30];
 
 const DEFAULTS: Settings = {
   speakCount: false,
   troubleshootingLog: false,
+  voiceId: null,
+  countdownSeconds: 10,
+  recordSound: false,
 };
 
 const settingsFile = () => new File(Paths.document, 'settings.json');

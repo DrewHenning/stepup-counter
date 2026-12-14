@@ -48,8 +48,9 @@ export class SessionLogWriter {
     pruneOldLogs();
   }
 
-  frame(nowMs: number, points: Keypoint[] | null, count: number) {
-    this.pending.push(frameLine(nowMs - this.startMs, points, count));
+  /** `counting` is false before Start and during the countdown. */
+  frame(nowMs: number, points: Keypoint[] | null, count: number, counting = true) {
+    this.pending.push(frameLine(nowMs - this.startMs, points, count, counting));
   }
 
   adjust(nowMs: number, delta: number) {

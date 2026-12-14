@@ -10,7 +10,7 @@
  * stored: each frame is released as soon as the model has run.
  */
 import { Asset } from 'expo-asset';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadTensorflowModel, type TfliteModel } from 'react-native-fast-tflite';
 import { CommonResolutions, type Frame, useFrameOutput } from 'react-native-vision-camera';
 import { type DataType, useResizer } from 'react-native-vision-camera-resizer';
@@ -86,9 +86,15 @@ export function usePoseDetection(onPose: (points: Keypoint[] | null) => void) {
   });
   const resizer = resizerState.resizer;
 
+  // Keep the latest callback in a ref, so a new callback doesn't rebuild the
+  // frame output (which would make the camera reconfigure).
+  const onPoseRef = useRef(onPose);
+  useEffect(() => {
+    onPoseRef.current = onPose;
+  }, [onPose]);
   const handleOutput = useCallback(
-    (values: number[] | null) => onPose(values ? parseMoveNet(values) : null),
-    [onPose],
+    (values: number[] | null) => onPoseRef.current(values ? parseMoveNet(values) : null),
+    [],
   );
 
   const onFrame = useCallback(
