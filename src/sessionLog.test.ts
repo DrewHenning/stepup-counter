@@ -95,6 +95,35 @@ describe('troubleshooting log', () => {
     expect(result.mismatchedFrames).toBe(0);
   });
 
+  test('a break (rest or pause) is replayed, including resuming afterwards', () => {
+    const counter = new RepCounter();
+    const lines = [headerLine({ startMs: START, appVersion: 'test', platform: 'test' })];
+    const frames = simulate([
+      { type: 'reps', count: 10, repMs: 3000 },
+      { type: 'rest', ms: 20_000, on: 'box' },
+      { type: 'reps', count: 10, repMs: 3000 },
+    ]);
+    const [breakFrom, breakTo] = [32_000, 51_200];
+    let resumed = false;
+    for (const f of frames) {
+      const points = toPoints(f.pose);
+      if (f.t >= breakFrom && f.t < breakTo) {
+        lines.push(frameLine(f.t, points, counter.getState().count, false));
+        continue;
+      }
+      if (f.t >= breakTo && !resumed) {
+        resumed = true;
+        counter.resume();
+        lines.push(eventLine(f.t, { e: 'resume' }));
+      }
+      lines.push(frameLine(f.t, points, counter.update(points ? toTorsoPose(points) : null, START + f.t).count));
+    }
+    const result = replayLog(parseLog(lines.join('\n')));
+    expect(counter.getState().count).toBe(21);
+    expect(result.replayedCount).toBe(21);
+    expect(result.mismatchedFrames).toBe(0);
+  });
+
   test('a line cut off when the app closed is skipped, not fatal', () => {
     const { text } = recordSession([{ type: 'reps', count: 3, repMs: 3000 }]);
     const log = parseLog(text + '{"t":99999,"k":[0.5,0.');

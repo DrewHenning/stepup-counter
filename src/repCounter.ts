@@ -251,6 +251,22 @@ export class RepCounter {
     return this.count;
   }
 
+  /**
+   * Continue after a break (rest or pause) in which frames weren't fed in.
+   * Keeps the count and what was learned about the athlete's step-ups, but
+   * forgets where they were: stepping down off the box after resting on it
+   * is not a rep. The next rep counts from wherever they are now.
+   */
+  resume(): void {
+    this.phase = 'calibrating';
+    this.level = null;
+    this.smoothedH = null;
+    this.lastSeenT = null;
+    this.valley = 0;
+    this.peak = 0;
+    this.countedThisUp = false;
+  }
+
   /** Start over: count 0 and recalibrate. */
   reset(): void {
     this.count = 0;

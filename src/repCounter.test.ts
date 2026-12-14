@@ -255,6 +255,53 @@ function chadSession(): Segment[] {
   return segments;
 }
 
+describe('resuming after a break', () => {
+  /** Feeds frames, skipping (not feeding) those inside the break, then resumes. */
+  function runWithBreak(segments: Segment[], breakFrom: number, breakTo: number) {
+    const counter = new RepCounter();
+    let resumed = false;
+    for (const f of simulate(segments)) {
+      if (f.t >= breakFrom && f.t < breakTo) continue;
+      if (f.t >= breakTo && !resumed) {
+        counter.resume();
+        resumed = true;
+      }
+      counter.update(f.pose, f.t);
+    }
+    return counter.getState().count;
+  }
+
+  it('stepping down after resting on the box is not a rep', () => {
+    // 10 reps (30 s), then step up and rest on the box; the break covers the
+    // rest, and the athlete steps down after the break ends.
+    const reps10 = 10 * 3000;
+    const count = runWithBreak(
+      [
+        { type: 'reps', count: 10, repMs: 3000 },
+        { type: 'rest', ms: 20_000, on: 'box' },
+        { type: 'reps', count: 10, repMs: 3000 },
+      ],
+      reps10 + 2000, // on the box
+      reps10 + 1200 + 20_000, // still on the box, about to step down
+    );
+    // 10 + 10, plus the box rest itself (counted at the top, before the break).
+    expect(count).toBe(21);
+  });
+
+  it('keeps counting normally after a break on the floor', () => {
+    const count = runWithBreak(
+      [
+        { type: 'reps', count: 10, repMs: 3000 },
+        { type: 'rest', ms: 30_000, on: 'floor' },
+        { type: 'reps', count: 10, repMs: 3000 },
+      ],
+      31_000,
+      58_000,
+    );
+    expect(count).toBe(20);
+  });
+});
+
 describe('Chad 1000x', () => {
   it('counts exactly 1000 reps over a full session with rests and side changes', () => {
     const s = run(chadSession(), { seed: 42 });

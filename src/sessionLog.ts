@@ -9,7 +9,8 @@
  *   line 1:   {"type":"header", ...}                    session details
  *   frames:   {"t":ms,"k":[x,y,score, ...]|null,"c":n}  t is ms since start
  *             plus "p":1 while not counting (before Start, during the countdown)
- *   events:   {"t":ms,"e":"adjust","d":1} or {"t":ms,"e":"reset"}
+ *   events:   {"t":ms,"e":"adjust","d":1}, {"t":ms,"e":"reset"}, or
+ *             {"t":ms,"e":"resume"} (counting again after a rest or pause)
  *
  * This file is plain logic with no device APIs, so it runs in tests.
  */
@@ -39,7 +40,7 @@ export interface LogFrame {
   p?: 1;
 }
 
-export type LogEvent = { t: number; e: 'adjust'; d: number } | { t: number; e: 'reset' };
+export type LogEvent = { t: number; e: 'adjust'; d: number } | { t: number; e: 'reset' } | { t: number; e: 'resume' };
 
 export type LogEntry = LogFrame | LogEvent;
 
@@ -74,7 +75,7 @@ export function frameLine(t: number, points: Keypoint[] | null, count: number, c
   return JSON.stringify(frame);
 }
 
-export function eventLine(t: number, event: { e: 'adjust'; d: number } | { e: 'reset' }): string {
+export function eventLine(t: number, event: { e: 'adjust'; d: number } | { e: 'reset' } | { e: 'resume' }): string {
   return JSON.stringify({ t: Math.round(t), ...event });
 }
 
@@ -135,6 +136,7 @@ export function replayLog(log: ParsedLog, options: Partial<RepCounterOptions> = 
     const t = log.header.startMs + entry.t;
     if ('e' in entry) {
       if (entry.e === 'adjust') counter.adjust(entry.d);
+      else if (entry.e === 'resume') counter.resume();
       else counter.reset();
       last = counter.getState().count;
       continue;

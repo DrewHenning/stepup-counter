@@ -5,6 +5,8 @@
 import { File, Paths } from 'expo-file-system';
 import { useCallback, useState } from 'react';
 
+import { DEFAULT_PLAN, type WorkoutPlan } from './workout';
+
 export interface Settings {
   /** Say each new count out loud. */
   speakCount: boolean;
@@ -16,6 +18,8 @@ export interface Settings {
   countdownSeconds: number;
   /** Record sound with workout videos (needs microphone permission). */
   recordSound: boolean;
+  /** Goal, time limit and rests for the next workout. */
+  plan: WorkoutPlan;
 }
 
 export const COUNTDOWN_CHOICES = [5, 10, 15, 20, 30];
@@ -26,6 +30,7 @@ const DEFAULTS: Settings = {
   voiceId: null,
   countdownSeconds: 10,
   recordSound: false,
+  plan: DEFAULT_PLAN,
 };
 
 const settingsFile = () => new File(Paths.document, 'settings.json');

@@ -61,6 +61,10 @@ export class SessionLogWriter {
     this.pending.push(eventLine(nowMs - this.startMs, { e: 'reset' }));
   }
 
+  resume(nowMs: number) {
+    this.pending.push(eventLine(nowMs - this.startMs, { e: 'resume' }));
+  }
+
   flush() {
     if (this.pending.length === 0) return;
     const chunk = this.pending.join('\n') + '\n';

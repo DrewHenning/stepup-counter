@@ -24,6 +24,18 @@ one glance tells you where you are.
    away. The screen stays awake for the whole set.
 5. You can always fix the count by hand, with big +/- buttons.
 
+Workout settings (on the start screen):
+
+- **Rep goal**, with the count going **up** (reps done) or **down** (reps
+  left). The workout ends when you reach it.
+- **Time limit**, with the clock showing time so far or time left.
+- **Planned rests**: rest for a set time after every N reps (e.g. 30 s every
+  25 reps), or a work/rest timer (e.g. work 1 min, rest 1 min). Reps aren't
+  counted during a rest, and the voice counts you back in.
+- **Pause** any time with the Pause button, or hands-free: hold both hands
+  above your head for 2 seconds (again to resume). During a rest, the same
+  gesture ends the rest early.
+
 Options:
 
 - **Voice**: says each new count out loud. Pick the voice under More (only

@@ -20,19 +20,12 @@ import { useVideoRecording } from '../recording/useVideoRecording';
 import { type Keypoint, RepCounter, type RepCounterState } from '../repCounter';
 import { SessionLogWriter, shareLatestLog } from '../sessionLogWriter';
 import { COUNTDOWN_CHOICES, type Settings, useSettings } from '../settings';
+import { type Cue, formatClock, type Phase, WorkoutSession } from '../workout';
 import { say, type VoiceChoice, useVoices } from '../voice';
+import { COLORS, panelStyles, ToolbarButton } from './controls';
 import { SkeletonView } from './SkeletonView';
+import { describePlan, WorkoutPlanPanel } from './WorkoutPlanPanel';
 
-const COLORS = {
-  background: '#000',
-  text: '#fff',
-  dim: 'rgba(255,255,255,0.6)',
-  good: '#4ade80',
-  warn: '#fbbf24',
-  bad: '#f87171',
-  button: 'rgba(255,255,255,0.15)',
-  record: '#dc2626',
-};
 
 export function WorkoutScreen() {
   useKeepAwake();
@@ -68,42 +61,43 @@ export function WorkoutScreen() {
   return <Workout device={device} />;
 }
 
-/**
- * The workout has three stages:
- * - ready: watching but not counting, so setting up (walking to the box,
- *   putting on the ruck) can't add reps. Start with the button, or hands-free
- *   by holding both hands above your head.
- * - countdown: time to get to the box.
- * - counting.
- */
-type Stage = { kind: 'ready' } | { kind: 'countdown'; goAt: number } | { kind: 'counting' };
-
 /** Hands-free start is quicker: the athlete is already at the box. */
 const HANDS_UP_COUNTDOWN_S = 3;
+/** How often the clock and timers update on screen, in ms. */
+const TICK_MS = 200;
 
+/**
+ * The workout screen. A WorkoutSession (src/workout.ts) handles the timing:
+ * start countdown, goal, time limit, rests and pause. Reps are only counted
+ * while it is 'active', so setting up and resting can't add reps.
+ */
 function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDevice>> }) {
   const [counter] = useState(() => new RepCounter());
   const [gesture] = useState(() => new HandsUpGesture());
-  const [state, setState] = useState<RepCounterState>(() => counter.getState());
-  const [stage, setStageState] = useState<Stage>({ kind: 'ready' });
-  const stageRef = useRef<Stage>(stage);
-  const setStage = useCallback((next: Stage) => {
-    stageRef.current = next;
-    setStageState(next);
+  const [settings, updateSettings] = useSettings();
+  // The session is drawn from state; callbacks from the camera use the ref,
+  // which always has the latest one.
+  const [session, setSession] = useState(() => new WorkoutSession(settings.plan));
+  const sessionRef = useRef(session);
+  const replaceSession = useCallback((next: WorkoutSession) => {
+    sessionRef.current = next;
+    setSession(next);
   }, []);
+  const [state, setState] = useState<RepCounterState>(() => counter.getState());
+  const [now, setNow] = useState(() => Date.now());
   const [handsProgress, setHandsProgress] = useState(0);
   const [points, setPoints] = useState<Keypoint[] | null>(null);
   const [showSkeleton, setShowSkeleton] = useState(true);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [settings, updateSettings] = useSettings();
   const [showMore, setShowMore] = useState(false);
+  const [showPlan, setShowPlan] = useState(false);
   const recording = useVideoRecording({ withSound: settings.recordSound });
   const voices = useVoices();
   const voiceId = voices.find((v) => v.id === settings.voiceId)?.id ?? voices[0]?.id ?? null;
 
   const speak = useCallback(
     (text: string) => {
-      if (settings.speakCount) say(text, voiceId);
+      if (settings.speakCount && text) say(text, voiceId);
     },
     [settings.speakCount, voiceId],
   );
@@ -125,48 +119,79 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
     };
   }, [settings.troubleshootingLog]);
 
-  const [secondsLeft, setSecondsLeft] = useState(0);
-  const startCountdown = useCallback(
-    (seconds: number) => {
-      setSecondsLeft(seconds);
-      setStage({ kind: 'countdown', goAt: Date.now() + seconds * 1000 });
-      speak(seconds > 3 ? `Starting in ${seconds} seconds` : String(seconds));
+  /**
+   * Acts on what the session asks for. `prefix` is said first, in the same
+   * breath (e.g. the new count before "Rest 30 seconds").
+   */
+  const handleCues = useCallback(
+    (cues: Cue[], prefix?: string) => {
+      const words: string[] = prefix ? [prefix] : [];
+      for (const cue of cues) {
+        if (cue.kind === 'say') {
+          words.push(cue.text);
+        } else if (cue.fresh) {
+          counter.reset();
+          logRef.current?.reset(Date.now());
+          setState(counter.getState());
+        } else {
+          counter.resume();
+          logRef.current?.resume(Date.now());
+        }
+      }
+      speak(words.join('. '));
     },
-    [setStage, speak],
+    [counter, speak],
   );
 
-  // Countdown: say the last few seconds, then start counting from zero.
-  useEffect(() => {
-    if (stage.kind !== 'countdown') return;
-    let lastSaid = Math.ceil((stage.goAt - Date.now()) / 1000);
-    const timer = setInterval(() => {
-      const now = Date.now();
-      const left = Math.ceil((stage.goAt - now) / 1000);
-      if (left <= 0) {
-        clearInterval(timer);
-        counter.reset();
-        logRef.current?.reset(now);
-        setState(counter.getState());
-        setStage({ kind: 'counting' });
-        speak('Go');
-        return;
-      }
-      setSecondsLeft(left);
-      if (left !== lastSaid) {
-        lastSaid = left;
-        if (left <= 3) speak(String(left));
-      }
-    }, 100);
-    return () => clearInterval(timer);
-  }, [stage, counter, setStage, speak]);
+  /** The number to show and say: reps done, or reps left when counting down. */
+  const shown = useCallback((count: number) => sessionRef.current.view(Date.now(), count).main, []);
 
-  // Say each new count out loud.
-  const spokenRef = useRef(state.count);
+  const startWorkout = useCallback(
+    (countdownS: number) => {
+      // A new session picks up any changes to the workout settings.
+      const next = new WorkoutSession(settings.plan);
+      replaceSession(next);
+      handleCues(next.start(Date.now(), countdownS));
+      setNow(Date.now());
+    },
+    [settings.plan, handleCues, replaceSession],
+  );
+
+  // Timers: countdowns, rests, the workout clock.
+  const phase = session.getPhase();
   useEffect(() => {
-    if (state.count === spokenRef.current) return;
-    spokenRef.current = state.count;
-    if (stageRef.current.kind === 'counting') speak(String(state.count));
-  }, [state.count, speak]);
+    if (phase === 'ready' || phase === 'done') return;
+    const timer = setInterval(() => {
+      const t = Date.now();
+      const cues = sessionRef.current.tick(t);
+      if (cues.length > 0) handleCues(cues);
+      setNow(t);
+    }, TICK_MS);
+    return () => clearInterval(timer);
+  }, [phase, handleCues]);
+
+  /** Hands held up: start, pause, resume, or end a rest early, depending on the moment. */
+  const onHandsUp = useCallback(() => {
+    const session = sessionRef.current;
+    const t = Date.now();
+    switch (session.getPhase()) {
+      case 'ready':
+        startWorkout(HANDS_UP_COUNTDOWN_S);
+        return;
+      case 'active':
+        handleCues(session.pause(t));
+        break;
+      case 'paused':
+        handleCues(session.resume(t));
+        break;
+      case 'rest':
+        handleCues(session.endRestEarly(t));
+        break;
+      default:
+        return;
+    }
+    setNow(t);
+  }, [startWorkout, handleCues]);
 
   // Diagnostics: how many frames per second the pose model processes.
   const rateRef = useRef({ windowStart: 0, frames: 0 });
@@ -174,87 +199,136 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
 
   const onPose = useCallback(
     (pts: Keypoint[] | null) => {
-      const now = Date.now();
-      const current = stageRef.current;
-      if (current.kind === 'counting') {
-        const next = counter.update(pts ? toTorsoPose(pts) : null, now);
-        logRef.current?.frame(now, pts, next.count);
+      const t = Date.now();
+      const session = sessionRef.current;
+      const sessionPhase = session.getPhase();
+      if (sessionPhase === 'active') {
+        const before = counter.getState().count;
+        const next = counter.update(pts ? toTorsoPose(pts) : null, t);
+        logRef.current?.frame(t, pts, next.count);
         setState(next);
+        if (next.count !== before) handleCues(session.repCounted(next.count, t), String(shown(next.count)));
       } else {
-        logRef.current?.frame(now, pts, counter.getState().count, false);
-        if (current.kind === 'ready') {
-          if (gesture.update(pts, now)) startCountdown(HANDS_UP_COUNTDOWN_S);
-          setHandsProgress(gesture.progress(now));
-        }
+        logRef.current?.frame(t, pts, counter.getState().count, false);
+      }
+      if (sessionPhase !== 'countdown' && sessionPhase !== 'done') {
+        if (gesture.update(pts, t)) onHandsUp();
+        setHandsProgress(gesture.progress(t));
       }
       setPoints(pts);
       const rate = rateRef.current;
       rate.frames += 1;
-      if (now - rate.windowStart >= 1000) {
-        setFps(rate.windowStart === 0 ? 0 : Math.round((rate.frames * 1000) / (now - rate.windowStart)));
-        rate.windowStart = now;
+      if (t - rate.windowStart >= 1000) {
+        setFps(rate.windowStart === 0 ? 0 : Math.round((rate.frames * 1000) / (t - rate.windowStart)));
+        rate.windowStart = t;
         rate.frames = 0;
       }
     },
-    [counter, gesture, startCountdown],
+    [counter, gesture, handleCues, onHandsUp, shown],
   );
   const { frameOutput, status } = usePoseDetection(onPose);
 
   const { width, height } = useWindowDimensions();
   const countSize = Math.min(width * 0.5, height * 0.32);
 
+  /** The +/− buttons: fix the count any time after starting. */
   const adjust = (delta: number) => {
-    // Before counting starts, the count is about to be reset to 0 anyway.
-    if (stageRef.current.kind !== 'counting') return;
+    const session = sessionRef.current;
+    const p = session.getPhase();
+    if (p === 'ready' || p === 'countdown') return;
+    const t = Date.now();
     counter.adjust(delta);
-    logRef.current?.adjust(Date.now(), delta);
+    logRef.current?.adjust(t, delta);
+    const count = counter.getState().count;
     setState(counter.getState());
+    handleCues(session.repCounted(count, t), String(shown(count)));
   };
-  /** Back to "ready": stop counting until the next Start. */
+  const togglePause = () => {
+    const session = sessionRef.current;
+    const t = Date.now();
+    handleCues(session.getPhase() === 'paused' ? session.resume(t) : session.pause(t));
+    setNow(t);
+  };
+  /** Back to the start screen. */
   const restart = () => {
+    replaceSession(new WorkoutSession(settings.plan));
     counter.reset();
     logRef.current?.reset(Date.now());
     setState(counter.getState());
     setHandsProgress(0);
-    setStage({ kind: 'ready' });
+    setNow(Date.now());
   };
   const outputs = recording.videoOutput ? [frameOutput, recording.videoOutput] : [frameOutput];
 
+  const view = session.view(now, state.count);
+  const plan = session.plan;
+  const bigText = { fontSize: countSize, lineHeight: countSize * 1.1 };
+  const clockLine = [
+    formatClock(view.clockMs) + (plan.clockDown && plan.timeLimitMin !== null ? ' left' : ''),
+    plan.goalReps !== null ? `${state.count} / ${plan.goalReps} reps` : null,
+    view.workSecondsLeft !== null && phase === 'active' ? `work ${formatClock(view.workSecondsLeft * 1000)}` : null,
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
+
   let middle: React.ReactNode;
-  if (stage.kind === 'ready') {
-    middle = (
-      <View style={styles.startColumn}>
-        <Pressable
-          onPress={() => startCountdown(settings.countdownSeconds)}
-          accessibilityRole="button"
-          accessibilityLabel={`Start counting in ${settings.countdownSeconds} seconds`}
-          style={({ pressed }) => [styles.startButton, pressed && { opacity: 0.6 }]}
-        >
-          <Text style={styles.startButtonText}>Start</Text>
-        </Pressable>
-        <Text style={styles.hint}>Counting starts {settings.countdownSeconds} seconds after you tap Start.</Text>
-      </View>
-    );
-  } else if (stage.kind === 'countdown') {
-    middle = (
-      <Text
-        style={[styles.count, styles.countdown, { fontSize: countSize, lineHeight: countSize * 1.1 }]}
-        accessibilityLabel={`Starting in ${secondsLeft}`}
-      >
-        {secondsLeft}
-      </Text>
-    );
-  } else {
-    middle = (
-      <Text
-        style={[styles.count, { fontSize: countSize, lineHeight: countSize * 1.1 }]}
-        adjustsFontSizeToFit
-        numberOfLines={1}
-        accessibilityLabel={`${state.count} reps`}
-      >
-        {state.count}
-      </Text>
-    );
+  switch (view.phase) {
+    case 'ready':
+      middle = (
+        <View style={styles.startColumn}>
+          <Pressable
+            onPress={() => startWorkout(settings.countdownSeconds)}
+            accessibilityRole="button"
+            accessibilityLabel={`Start counting in ${settings.countdownSeconds} seconds`}
+            style={({ pressed }) => [styles.startButton, pressed && { opacity: 0.6 }]}
+          >
+            <Text style={styles.startButtonText}>Start</Text>
+          </Pressable>
+          <Text style={styles.hint}>Counting starts {settings.countdownSeconds} seconds after you tap Start.</Text>
+          <Pressable onPress={() => setShowPlan(true)} style={styles.smallButton} accessibilityRole="button">
+            <Text style={styles.smallButtonText}>Workout: {describePlan(settings.plan)} ›</Text>
+          </Pressable>
+        </View>
+      );
+      break;
+    case 'countdown':
+      middle = (
+        <Text style={[styles.count, styles.countdown, bigText]} accessibilityLabel={`Starting in ${view.secondsLeft}`}>
+          {view.secondsLeft}
+        </Text>
+      );
+      break;
+    case 'rest':
+      middle = (
+        <View style={styles.countColumn}>
+          <Text style={[styles.phaseLabel, { color: COLORS.rest }]}>REST</Text>
+          <Text style={[styles.count, { color: COLORS.rest }, bigText]} accessibilityLabel={`Rest, ${view.secondsLeft} seconds`}>
+            {formatClock(view.secondsLeft * 1000)}
+          </Text>
+          <Text style={styles.clockLine}>
+            {view.main} {plan.countDown ? 'left' : 'reps'}  ·  {clockLine}
+          </Text>
+        </View>
+      );
+      break;
+    default:
+      middle = (
+        <View style={styles.countColumn}>
+          {view.phase === 'paused' ? <Text style={[styles.phaseLabel, { color: COLORS.warn }]}>PAUSED</Text> : null}
+          {view.phase === 'done' ? (
+            <Text style={[styles.phaseLabel, { color: COLORS.good }]}>{view.doneReason === 'time' ? 'TIME' : 'DONE!'}</Text>
+          ) : null}
+          <Text
+            style={[styles.count, view.phase === 'paused' && { opacity: 0.5 }, bigText]}
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            accessibilityLabel={plan.countDown ? `${view.main} reps left` : `${view.main} reps`}
+          >
+            {view.main}
+          </Text>
+          <Text style={styles.clockLine}>{clockLine}</Text>
+        </View>
+      );
   }
 
   return (
@@ -284,20 +358,20 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
         </View>
         <StatusLine
           state={state}
-          stage={stage.kind}
+          phase={view.phase}
           handsProgress={handsProgress}
           detection={status.state === 'error' ? status.message : status.state}
           cameraError={cameraError}
         />
         {recording.message ? (
           <Pressable onPress={recording.clearMessage}>
-            <Text style={styles.notice}>{recording.message} (tap to hide)</Text>
+            <Text style={panelStyles.notice}>{recording.message} (tap to hide)</Text>
           </Pressable>
         ) : null}
       </View>
 
       <View style={styles.middle}>
-        <LevelBar level={stage.kind === 'counting' ? state.level : null} phase={state.phase} />
+        <LevelBar level={view.phase === 'active' ? state.level : null} phase={state.phase} />
         {middle}
         {showSkeleton ? (
           <View style={styles.skeletonColumn}>
@@ -312,6 +386,11 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
       <View style={styles.bottom}>
         <BigButton label="−" onPress={() => adjust(-1)} accessibilityLabel="Remove one rep" />
         <View style={styles.bottomMiddle}>
+          {view.phase === 'active' || view.phase === 'rest' || view.phase === 'paused' ? (
+            <Pressable onPress={togglePause} style={styles.smallButton} accessibilityRole="button">
+              <Text style={styles.smallButtonText}>{view.phase === 'paused' ? 'Resume' : 'Pause'}</Text>
+            </Pressable>
+          ) : null}
           <Pressable onLongPress={restart} delayLongPress={800} style={styles.smallButton}>
             <Text style={styles.smallButtonText}>Hold to restart</Text>
           </Pressable>
@@ -323,10 +402,10 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
       </View>
 
       {recording.limitedSpace ? (
-        <View style={[StyleSheet.absoluteFill, styles.panelBackdrop]}>
-          <View style={styles.panel}>
-            <Text style={styles.panelTitle}>Not much storage left</Text>
-            <Text style={styles.panelText}>
+        <View style={[StyleSheet.absoluteFill, panelStyles.backdrop]}>
+          <View style={panelStyles.panel}>
+            <Text style={panelStyles.title}>Not much storage left</Text>
+            <Text style={panelStyles.text}>
               There is room for about {formatMinutes(recording.limitedSpace.minutes)} of video. A full Chad 1000x
               can take 90 minutes. If storage runs out, recording stops and saves the video so far, and counting
               keeps going.
@@ -340,6 +419,14 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
         </View>
       ) : null}
 
+      {showPlan ? (
+        <WorkoutPlanPanel
+          plan={settings.plan}
+          onChange={(p) => updateSettings({ plan: p })}
+          onClose={() => setShowPlan(false)}
+        />
+      ) : null}
+
       {showMore ? (
         <MorePanel
           settings={settings}
@@ -350,36 +437,6 @@ function Workout({ device }: { device: NonNullable<ReturnType<typeof useCameraDe
         />
       ) : null}
     </View>
-  );
-}
-
-function ToolbarButton({
-  label,
-  onPress,
-  active = false,
-  color,
-  accessibilityLabel,
-}: {
-  label: string;
-  onPress: () => void;
-  active?: boolean;
-  color?: string;
-  accessibilityLabel?: string;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      style={({ pressed }) => [
-        styles.toolbarButton,
-        active && styles.toolbarButtonActive,
-        color != null && { backgroundColor: color },
-        pressed && { opacity: 0.6 },
-      ]}
-    >
-      <Text style={[styles.toolbarButtonText, active && styles.toolbarButtonTextActive]}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -459,22 +516,22 @@ function MorePanel({
     COUNTDOWN_CHOICES[(COUNTDOWN_CHOICES.indexOf(settings.countdownSeconds) + 1) % COUNTDOWN_CHOICES.length];
 
   return (
-    <View style={[StyleSheet.absoluteFill, styles.panelBackdrop]}>
-      <View style={styles.panel}>
-        <ScrollView contentContainerStyle={styles.panelContent}>
-          <Text style={styles.panelTitle}>Start</Text>
+    <View style={[StyleSheet.absoluteFill, panelStyles.backdrop]}>
+      <View style={panelStyles.panel}>
+        <ScrollView contentContainerStyle={panelStyles.content}>
+          <Text style={panelStyles.title}>Start</Text>
           <ToolbarButton
             label={`Countdown after tapping Start: ${settings.countdownSeconds} s`}
             onPress={() => updateSettings({ countdownSeconds: nextCountdown })}
           />
-          <Text style={styles.panelText}>
+          <Text style={panelStyles.text}>
             Already at the box? Hold both hands above your head for 2 seconds to start without touching the
             screen.
           </Text>
 
-          <Text style={styles.panelTitle}>Voice</Text>
+          <Text style={panelStyles.title}>Voice</Text>
           {voices.length === 0 ? (
-            <Text style={styles.panelText}>No on-device voices found.</Text>
+            <Text style={panelStyles.text}>No on-device voices found.</Text>
           ) : (
             voices.slice(0, 8).map((v) => (
               <ToolbarButton
@@ -488,26 +545,26 @@ function MorePanel({
               />
             ))
           )}
-          <Text style={styles.panelText}>
+          <Text style={panelStyles.text}>
             Tap a voice to hear it. For more natural voices, open the device Settings, search for
             “Text-to-speech”, choose Google’s speech engine, and download a high-quality English voice. Only
             voices that work without the internet are listed.
           </Text>
 
-          <Text style={styles.panelTitle}>Video</Text>
+          <Text style={panelStyles.title}>Video</Text>
           <ToolbarButton
             label={settings.recordSound ? 'Record sound: On' : 'Record sound: Off'}
             active={settings.recordSound}
             onPress={() => void toggleSound()}
           />
-          <Text style={styles.panelText}>
+          <Text style={panelStyles.text}>
             With sound and Voice both on, the video has the spoken count on it, so anyone checking the video can
             hear each rep counted.
           </Text>
-          {soundNote ? <Text style={styles.notice}>{soundNote}</Text> : null}
+          {soundNote ? <Text style={panelStyles.notice}>{soundNote}</Text> : null}
 
-          <Text style={styles.panelTitle}>Troubleshooting</Text>
-          <Text style={styles.panelText}>
+          <Text style={panelStyles.title}>Troubleshooting</Text>
+          <Text style={panelStyles.text}>
             If the counter makes mistakes, turn on the troubleshooting log, do a set, then share the log with the
             developer. It saves only the stick-figure movement and the count, never video. The last 5 logs are
             kept on this device.
@@ -518,7 +575,7 @@ function MorePanel({
             onPress={() => updateSettings({ troubleshootingLog: !settings.troubleshootingLog })}
           />
           <ToolbarButton label="Share latest log" onPress={() => void share()} />
-          {note ? <Text style={styles.panelText}>{note}</Text> : null}
+          {note ? <Text style={panelStyles.text}>{note}</Text> : null}
         </ScrollView>
         <ToolbarButton label="Close" onPress={onClose} />
       </View>
@@ -537,13 +594,13 @@ function diagnostics(fps: number, points: Keypoint[] | null): string {
 
 function StatusLine({
   state,
-  stage,
+  phase,
   handsProgress,
   detection,
   cameraError,
 }: {
   state: RepCounterState;
-  stage: Stage['kind'];
+  phase: Phase;
   handsProgress: number;
   detection: string;
   cameraError: string | null;
@@ -558,15 +615,24 @@ function StatusLine({
   } else if (detection !== 'ready') {
     color = COLORS.bad;
     text = detection;
-  } else if (stage === 'ready') {
+  } else if (handsProgress > 0) {
     color = COLORS.good;
-    text =
-      handsProgress > 0
-        ? `Hold your hands up… ${Math.round(handsProgress * 100)}%`
-        : 'Tap Start, or hold both hands above your head to start.';
-  } else if (stage === 'countdown') {
+    const action = { ready: 'start', active: 'pause', paused: 'resume', rest: 'end the rest' }[phase as string] ?? '';
+    text = `Hold your hands up to ${action}… ${Math.round(handsProgress * 100)}%`;
+  } else if (phase === 'ready') {
+    color = COLORS.good;
+    text = 'Tap Start, or hold both hands above your head to start.';
+  } else if (phase === 'countdown') {
     color = COLORS.good;
     text = 'Get ready on the box…';
+  } else if (phase === 'rest') {
+    color = COLORS.rest;
+    text = 'Resting. Hands up to end the rest early.';
+  } else if (phase === 'paused') {
+    text = 'Paused. Hands up, or tap Resume, to carry on.';
+  } else if (phase === 'done') {
+    color = COLORS.good;
+    text = 'Workout finished. Hold “restart” for a new one.';
   } else if (!state.tracking) {
     text = 'Can’t see you. Make sure your shoulders and hips are in view.';
   } else if (state.count === 0 && state.phase !== 'up') {
@@ -634,20 +700,6 @@ const styles = StyleSheet.create({
   hint: { color: COLORS.dim, fontSize: 18, textAlign: 'center' },
   top: { paddingTop: 40, paddingHorizontal: 24, gap: 16 },
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  toolbarButton: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 24,
-    backgroundColor: COLORS.button,
-    alignItems: 'center',
-  },
-  toolbarButtonActive: { backgroundColor: COLORS.good },
-  toolbarButtonText: { color: COLORS.text, fontSize: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  toolbarButtonTextActive: { color: '#000' },
-  notice: { color: COLORS.warn, fontSize: 18 },
-  panelBackdrop: { backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', padding: 32 },
-  panel: { backgroundColor: '#1c1c1e', borderRadius: 20, padding: 24, gap: 16, maxHeight: '90%' },
-  panelContent: { gap: 16, paddingBottom: 8 },
   startColumn: { flex: 1, alignItems: 'center', gap: 20 },
   startButton: {
     paddingVertical: 28,
@@ -657,8 +709,9 @@ const styles = StyleSheet.create({
   },
   startButtonText: { color: '#000', fontSize: 56, fontWeight: '800' },
   countdown: { color: COLORS.warn },
-  panelTitle: { color: COLORS.text, fontSize: 26, fontWeight: '700' },
-  panelText: { color: COLORS.dim, fontSize: 18, lineHeight: 26 },
+  countColumn: { flex: 1, alignItems: 'center' },
+  phaseLabel: { fontSize: 36, fontWeight: '800', letterSpacing: 4 },
+  clockLine: { color: COLORS.text, fontSize: 28, fontWeight: '600', fontVariant: ['tabular-nums'], textAlign: 'center' },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   statusDot: { width: 18, height: 18, borderRadius: 9 },
   statusText: { color: COLORS.text, fontSize: 22, flexShrink: 1 },
