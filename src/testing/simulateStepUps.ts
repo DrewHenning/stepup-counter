@@ -22,7 +22,22 @@ export type Segment =
   /** Out of view: no pose detected. */
   | { type: 'hidden'; ms: number }
   /** Sway / bounce the hips up and down without stepping up. */
-  | { type: 'sway'; ms: number; amplitudeM: number; periodMs: number };
+  | { type: 'sway'; ms: number; amplitudeM: number; periodMs: number }
+  /**
+   * One step-up with a stumble: the hips wobble by `size` (fraction of the
+   * box height) for about `wobbleMs`. 'top': knees buckle on the box, then
+   * straighten. 'descent': on the way down, catches himself and pushes back
+   * up a bit. 'landing': lands off balance and bobs up and down on the floor.
+   * 'crouch': lands off balance, drops into a crouch to catch himself, then
+   * stands up.
+   */
+  | {
+      type: 'stumble';
+      where: 'top' | 'descent' | 'landing' | 'crouch';
+      size: number;
+      repMs: number;
+      wobbleMs: number;
+    };
 
 export interface SimOptions {
   fps: number;
@@ -151,6 +166,25 @@ export function simulate(segments: Segment[], options: Partial<SimOptions> = {})
           reps += 1;
         }
         break;
+      case 'stumble': {
+        const center = { top: 0.42, descent: 0.62, landing: 0.92, crouch: 0.92 }[seg.where];
+        const sign = seg.where === 'top' || seg.where === 'crouch' ? -1 : 1;
+        const start = t;
+        // Make room after the landing for the wobble to finish.
+        const total = seg.repMs + (center > 0.85 ? seg.wobbleMs : 0);
+        while (t - start < total) {
+          const e = t - start;
+          const base = e < seg.repMs ? repElevation(e / seg.repMs) : 0;
+          const x = (e - center * seg.repMs) / seg.wobbleMs + 0.5; // 0..1 across the wobble
+          const bump = x > 0 && x < 1 ? sign * seg.size * Math.sin(Math.PI * x) : 0;
+          // Hips can only go below standing height by crouching.
+          elevation = seg.where === 'crouch' ? base + bump : Math.max(0, base + bump);
+          emit(0, true);
+        }
+        elevation = 0;
+        reps += 1;
+        break;
+      }
       case 'rest': {
         if (seg.on === 'floor') {
           elevation = 0;

@@ -19,7 +19,10 @@ one glance tells you where you are.
 3. An on-device pose model tracks your body on each camera frame. A rep is
    counted when you're standing on top of the box (the finish of the
    step-up in the CrossFit standard). You then step back down for the next
-   one.
+   one. After the first rep, the app knows how far your hips rise on a full
+   step-up, and smaller ups and downs don't count. So a stumble, such as
+   knees buckling on the box or a stagger on landing, isn't counted as an
+   extra rep.
 4. The count fills the screen, large enough to read mid-set from a few meters
    away. The screen stays awake for the whole set.
 5. You can always fix the count by hand, with big +/- buttons.

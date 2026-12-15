@@ -353,3 +353,30 @@ describe('manual controls', () => {
     expect(c.getState()).toEqual({ count: 0, phase: 'calibrating', tracking: false, level: null });
   });
 });
+
+describe('stumbles (one rep, not two)', () => {
+  // Sizes are how far the hips dip or bob, as a fraction of the box height.
+  // Before stumbles were handled, anything from 0.6 up counted extra reps.
+  const cases: [string, Extract<Segment, { type: 'stumble' }>][] = [
+    ['knees buckle on top of the box', { type: 'stumble', where: 'top', size: 0.6, repMs: 5000, wobbleMs: 700 }],
+    ['deep buckle on top of the box', { type: 'stumble', where: 'top', size: 0.75, repMs: 5000, wobbleMs: 1000 }],
+    ['catches himself on the way down', { type: 'stumble', where: 'descent', size: 0.6, repMs: 5000, wobbleMs: 1200 }],
+    ['lands off balance and bobs up', { type: 'stumble', where: 'landing', size: 0.6, repMs: 4000, wobbleMs: 700 }],
+    ['big stagger on landing', { type: 'stumble', where: 'landing', size: 0.75, repMs: 4000, wobbleMs: 1500 }],
+    ['crouches to catch his balance', { type: 'stumble', where: 'crouch', size: 0.5, repMs: 4000, wobbleMs: 1500 }],
+  ];
+  it.each(cases)('%s', (_name, stumble) => {
+    const s = run([
+      { type: 'rest', ms: 1500, on: 'floor' },
+      { type: 'reps', count: 5, repMs: 3500 },
+      stumble,
+      { type: 'rest', ms: 1500, on: 'floor' },
+      { type: 'reps', count: 3, repMs: 3500 },
+      stumble,
+      { type: 'reps', count: 5, repMs: 3500 },
+    ]);
+    expect(s.count).toBe(15);
+    expectInStep(s);
+    expectMonotonic(s.history);
+  });
+});

@@ -15,7 +15,9 @@
  * is measured in torso lengths, so it
  * doesn't matter how far the athlete is from the camera. It starts at a small
  * fixed amount, then becomes half the size of the athlete's typical step-up,
- * learned from the reps so far.
+ * learned from the reps so far. Once that's known, a rise must also be
+ * nearly a full step-up to count, so a stumble (knees buckling on the box, a
+ * bob on landing) isn't a rep.
  *
  * Because each move is judged against the previous turning point rather than
  * a fixed floor height, it keeps working when the athlete walks to another
@@ -76,6 +78,12 @@ export interface RepCounterOptions {
   minRiseFraction: number;
   /** How quickly the typical step-up size adapts to new reps (0..1). */
   riseLearningRate: number;
+  /**
+   * Once reps have been seen, a visit to the top counts only if the hips rose
+   * at least this fraction of the athlete's typical step-up. Stumbles, knee
+   * buckles and bobs on landing move the hips less than a real step-up does.
+   */
+  minRepFraction: number;
   /** A visit to the top shorter than this is treated as noise, not a rep. */
   minUpMs: number;
   /**
@@ -99,6 +107,7 @@ export const DEFAULT_OPTIONS: RepCounterOptions = {
   minRiseTorso: 0.25,
   minRiseFraction: 0.5,
   riseLearningRate: 0.2,
+  minRepFraction: 0.8,
   minUpMs: 250,
   topFraction: 0.85,
   settleMs: 200,
@@ -211,10 +220,14 @@ export class RepCounter {
         this.settleSinceT = t;
       }
       const longEnough = t - this.upSinceT >= this.opts.minUpMs;
+      // Rose as far as a real step-up? (Anything goes until one is known.)
+      const fullHeight = (top: number) =>
+        this.typicalRise === 0 || (top - this.valley) / torso >= this.opts.minRepFraction * this.typicalRise;
       if (this.peak - h >= threshold) {
         // Back down. A visit to the top that never settled (a very quick
-        // rep) still counts here, as long as it wasn't just a blip.
-        if (!this.countedThisUp && longEnough) this.countRep();
+        // rep) still counts here, as long as it wasn't just a blip or a
+        // stumble.
+        if (!this.countedThisUp && longEnough && fullHeight(this.peak)) this.countRep();
         // Learn from the full height of this step-up.
         if (this.countedThisUp) this.learnRise((this.peak - this.valley) / torso);
         this.phase = 'down';
@@ -225,7 +238,7 @@ export class RepCounter {
         // usual height is known) once they stop rising.
         const rise = (h - this.valley) / torso;
         const nearTop = this.typicalRise > 0 && rise >= this.opts.topFraction * this.typicalRise;
-        const settled = t - this.settleSinceT >= this.opts.settleMs;
+        const settled = t - this.settleSinceT >= this.opts.settleMs && fullHeight(h);
         if (nearTop || settled) this.countRep();
       }
     }
